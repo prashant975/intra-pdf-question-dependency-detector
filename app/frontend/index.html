@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Intra-PDF Question Dependency Detector</title>
+  <style>
+    :root {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #182033;
+      background: #f4f7fb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header {
+      padding: 28px 36px;
+      background: linear-gradient(135deg, #102b5f, #315ab7);
+      color: white;
+      box-shadow: 0 10px 30px rgba(16, 43, 95, 0.22);
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    .subtitle { opacity: 0.9; max-width: 950px; line-height: 1.45; }
+    main { max-width: 1180px; margin: 28px auto; padding: 0 18px 48px; }
+    .panel {
+      background: white;
+      border: 1px solid #e3e8f2;
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 10px 35px rgba(24, 32, 51, 0.08);
+      margin-bottom: 22px;
+    }
+    label { font-weight: 650; font-size: 15px; display: block; margin-bottom: 10px; color: #34415c; }
+    input[type="file"] {
+      width: 100%;
+      border: 1px dashed #9dafd1;
+      background: #f8fbff;
+      padding: 22px;
+      border-radius: 14px;
+      font-size: 15px;
+    }
+    .hint { font-size: 13px; color: #69748b; margin-top: 8px; line-height: 1.4; }
+    .actions { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 22px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #2456c5;
+      color: white;
+      box-shadow: 0 8px 20px rgba(36, 86, 197, 0.25);
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status { font-weight: 700; color: #2456c5; }
+    .error {
+      display: none;
+      margin-top: 14px;
+      padding: 14px;
+      border: 1px solid #ffd2d2;
+      background: #fff5f5;
+      color: #9b1c1c;
+      border-radius: 12px;
+      white-space: pre-wrap;
+    }
+    .cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 10px; }
+    .card { background: #f7f9fe; border: 1px solid #e2e9f7; border-radius: 14px; padding: 15px; }
+    .card strong { display: block; font-size: 24px; margin-top: 5px; color: #102b5f; }
+    .downloads { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .downloads a {
+      text-decoration: none;
+      background: #102b5f;
+      color: white;
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+    th, td { text-align: left; vertical-align: top; border-bottom: 1px solid #e7edf6; padding: 12px 10px; }
+    th { background: #f7f9fe; color: #34415c; position: sticky; top: 0; z-index: 1; }
+    .pill {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #eaf0ff;
+      color: #2456c5;
+      white-space: nowrap;
+    }
+    .pill.ok { background: #e8fff3; color: #12733d; }
+    .pill.warn { background: #fff8e5; color: #8a5b00; }
+    .empty { padding: 22px; background: #f7f9fe; border-radius: 14px; color: #69748b; margin-top: 14px; }
+    @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } header { padding: 22px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Intra-PDF Question Dependency Detector</h1>
+    <div class="subtitle">
+      Upload a question-paper PDF. The backend automatically uses high-precision settings and returns brief faculty-review matches.
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <form id="uploadForm">
+        <label for="pdf">Upload question-paper PDF</label>
+        <input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf" required />
+        <div class="hint">Only upload the PDF. All settings are controlled from the backend.</div>
+
+        <div class="actions">
+          <button id="runBtn" type="submit">Analyze PDF</button>
+          <span id="status" class="status"></span>
+        </div>
+        <div id="error" class="error"></div>
+      </form>
+    </section>
+
+    <section id="results" class="panel" style="display:none;">
+      <h2 style="margin-top:0;">Results</h2>
+      <div id="summaryCards" class="cards"></div>
+      <div id="downloadLinks" class="downloads"></div>
+      <div id="matches"></div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('uploadForm');
+    const statusEl = document.getElementById('status');
+    const errorEl = document.getElementById('error');
+    const resultsEl = document.getElementById('results');
+    const summaryCardsEl = document.getElementById('summaryCards');
+    const downloadLinksEl = document.getElementById('downloadLinks');
+    const matchesEl = document.getElementById('matches');
+    const runBtn = document.getElementById('runBtn');
+
+    function setError(message) {
+      errorEl.style.display = message ? 'block' : 'none';
+      errorEl.textContent = message || '';
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function card(label, value) {
+      return `<div class="card"><span>${label}</span><strong>${value ?? '-'}</strong></div>`;
+    }
+
+    function renderDownloads(reports) {
+      const labels = { excel: 'Download Excel', json: 'Download JSON', pdf: 'Download PDF' };
+      downloadLinksEl.innerHTML = Object.entries(reports || {})
+        .map(([type, url]) => `<a href="${url}" target="_blank" rel="noopener">${labels[type] || type}</a>`)
+        .join('');
+    }
+
+    function renderMatches(matches) {
+      if (!matches || matches.length === 0) {
+        matchesEl.innerHTML = '<div class="empty">No high-probability question dependency found.</div>';
+        return;
+      }
+
+      const rows = matches.map((m, idx) => {
+        const verified = m.llm_checked
+          ? `<span class="pill ok">Gemini ${m.llm_confidence != null ? '(' + Number(m.llm_confidence).toFixed(2) + ')' : ''}</span>`
+          : '<span class="pill warn">Not Gemini checked</span>';
+
+        const fallback = m.llm_fallback_used
+          ? ' <span class="pill warn">fallback</span>'
+          : '';
+
+        const matchedPart = m.matched_part || 'Repeated answer-bearing part';
+        const matchedLocation = m.matched_location || `Q${m.source_question_number} ↔ Q${m.target_question_number}`;
+
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td><b>Q${escapeHtml(m.source_question_number)}</b> ↔ <b>Q${escapeHtml(m.target_question_number)}</b></td>
+          <td>${escapeHtml(matchedLocation)}</td>
+          <td>${escapeHtml(matchedPart)}</td>
+          <td>${Number(m.final_score || m.risk_score || m.score || 0).toFixed(4)}</td>
+          <td>${verified}${fallback}</td>
+        </tr>`;
+      }).join('');
+
+      matchesEl.innerHTML = `<table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Question Pair</th>
+            <th>Matched Location</th>
+            <th>Matched Part</th>
+            <th>Score</th>
+            <th>Verification</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    }
+
+    function renderResult(data) {
+      const s = data.summary || {};
+      summaryCardsEl.innerHTML = [
+        card('Questions', s.total_questions_checked),
+        card('Matches', s.total_internal_matches),
+        card('Affected Qs', s.questions_with_possible_dependency),
+        card('LLM reviewed', s.llm_reviewed_pairs ?? 'off'),
+        card('LLM confirmed', s.llm_confirmed_pairs ?? 'off')
+      ].join('');
+      renderDownloads(data.reports);
+      renderMatches(data.matches);
+      resultsEl.style.display = 'block';
+      resultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setError('');
+      resultsEl.style.display = 'none';
+      runBtn.disabled = true;
+      statusEl.textContent = 'Uploading and analyzing... this can take a few minutes.';
+
+      const pdfFile = document.getElementById('pdf').files[0];
+      if (!pdfFile) {
+        setError('Please select a PDF file.');
+        runBtn.disabled = false;
+        statusEl.textContent = '';
+        return;
+      }
+
+      const data = new FormData();
+      data.append('pdf', pdfFile);
+
+      try {
+        const response = await fetch('/api/analyze', { method: 'POST', body: data });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(payload.detail || `Request failed with status ${response.status}`);
+        }
+        renderResult(payload);
+        statusEl.textContent = 'Analysis complete.';
+      } catch (err) {
+        setError(err.message || String(err));
+        statusEl.textContent = 'Analysis failed.';
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

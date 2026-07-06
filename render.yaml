@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: intra-pdf-question-dependency-detector
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.web_server:api --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: EMBEDDING_BACKEND
+        value: sentence-transformers
+      - key: PRECISION_MODE
+        value: high
+      - key: LLM_ENABLED
+        value: true
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-2.5-pro
+      - key: LLM_CONFIDENCE_THRESHOLD
+        value: 0.80
+      - key: LLM_REVIEW_LIMIT
+        value: 999
+      - key: LLM_TIMEOUT
+        value: 120
+      - key: LLM_FALLBACK_TO_HEURISTIC
+        value: false
+      - key: INTRA_CANDIDATE_THRESHOLD
+        value: 0.10
